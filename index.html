@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>食欲VASアンケート</title>
+<style>
+  body { font-family: sans-serif; max-width: 700px; margin: 20px auto; padding: 0 16px; font-size: 14px; }
+  h2 { font-size: 16px; border-bottom: 2px solid #333; padding-bottom: 4px; }
+  .info-row { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+  .info-row label { display: flex; flex-direction: column; font-size: 13px; }
+  .info-row input, .info-row select { margin-top: 4px; padding: 6px; border: 1px solid #aaa; border-radius: 4px; font-size: 14px; }
+  .q-block { background: #f9f9f9; border: 1px solid #ddd; border-radius: 6px; padding: 12px; margin-bottom: 10px; }
+  .q-label { font-weight: bold; margin-bottom: 4px; }
+  .q-sub { color: #555; margin-bottom: 10px; font-size: 13px; }
+  .slider-row { display: flex; align-items: center; gap: 8px; }
+  .slider-row input[type=range] { flex: 1; height: 6px; cursor: pointer; }
+  .val-display { width: 36px; text-align: center; font-weight: bold; color: #c00; font-size: 16px; }
+  .anchor { font-size: 11px; color: #777; white-space: nowrap; text-align: center; line-height: 1.3; }
+  .btn { padding: 10px 20px; margin: 4px; border: none; border-radius: 6px; cursor: pointer; font-size: 15px; }
+  .btn-send { background: #2a6; color: #fff; width: 100%; margin: 8px 0; }
+  .btn-dl   { background: #26a; color: #fff; }
+  .btn-clear{ background: #aaa; color: #fff; }
+  #msg { font-weight: bold; margin: 6px 0; min-height: 20px; font-size: 14px; }
+  #draft-banner { background: #fff3cd; border: 1px solid #ffc107; border-radius: 6px;
+    padding: 8px 12px; margin-bottom: 12px; font-size: 13px; display: none; }
+  #status-bar { font-size: 12px; color: #888; text-align: right; margin-bottom: 4px; }
+  table { border-collapse: collapse; font-size: 12px; width: 100%; overflow-x: auto; display: block; }
+  th, td { border: 1px solid #ccc; padding: 4px 8px; white-space: nowrap; }
+  th { background: #eee; }
+</style>
+</head>
+<body>
+
+<!-- デプロイ後にURLを差し替えてください -->
+<script>
+  const GAS_URL = "https://script.google.com/macros/s/AKfycbz5JbSHDil595czVei1-BM_agnxAgfIk0Ie2zZu_IzN3RGpHEBMKARJoPdIT8m66Izjzg/exec";
+</script>
+
+<h2>食欲・胃腸感覚 VASアンケート</h2>
+
+<div id="draft-banner">⚠️ 前回の未送信データを復元しました。内容を確認して送信してください。</div>
+
+<div class="info-row">
+  <label>被験者ID
+    <input type="text" id="sid" placeholder="例: S01" style="width:80px">
+  </label>
+  <label>測定日
+    <input type="date" id="mdate">
+  </label>
+  <label>測定タイミング
+    <select id="timing">
+      <option value="pre-10">摂取10分前（ベースライン）</option>
+      <option value="post-10">摂取10分後</option>
+      <option value="post-20">摂取20分後</option>
+      <option value="post-30">摂取30分後</option>
+      <option value="post-40">摂取40分後</option>
+      <option value="post-50">摂取50分後</option>
+      <option value="post-60">摂取60分後</option>
+      <option value="post-120">摂取120分後</option>
+      <option value="post-180">摂取180分後</option>
+      <option value="post-240">摂取240分後</option>
+      <option value="post-300">摂取300分後</option>
+      <option value="post-360">摂取360分後</option>
+    </select>
+  </label>
+</div>
+
+<div id="questions"></div>
+
+<div style="margin-top:4px">
+  <label style="font-size:13px">自由記述（任意）<br>
+    <textarea id="memo" rows="2"
+      style="width:100%;box-sizing:border-box;border:1px solid #aaa;border-radius:4px;padding:6px;font-size:14px"
+      oninput="saveDraft()"></textarea>
+  </label>
+</div>
+
+<div style="margin-top:10px">
+  <button class="btn btn-send" onclick="submitData()">📤 送信する</button>
+</div>
+<div id="msg"></div>
+
+<hr style="margin:16px 0; border:none; border-top:1px solid #ddd">
+
+<div style="font-size:13px; color:#555; margin-bottom:6px">
+  ▼ このデバイスの送信済みデータ（バックアップ）
+</div>
+<div>
+  <button class="btn btn-dl" onclick="downloadCSV()">💾 CSVダウンロード</button>
+  <button class="btn btn-clear" onclick="clearData()">🗑 データ消去</button>
+</div>
+<div id="log" style="margin-top:10px"></div>
+
+<script>
+// -----------------------------------------------
+// 質問定義
+// -----------------------------------------------
+const QS = [
+  { id:"q1", label:"Q1．空腹感",            sub:"今、どのくらいお腹が空いていますか？",          lo:"まったく空腹でない",  hi:"これ以上ないほど空腹" },
+  { id:"q2", label:"Q2．満腹感",            sub:"今、どのくらいお腹がいっぱいですか？",          lo:"まったく満腹でない",  hi:"これ以上ないほど満腹" },
+  { id:"q3", label:"Q3．食欲",              sub:"今、どのくらい食事をしたいと思いますか？",      lo:"まったく食べたくない",hi:"非常に食べたい" },
+  { id:"q4", label:"Q4．胃・みぞおちの張り",sub:"みぞおちや胃のあたりに張りや重さを感じますか？",lo:"まったく感じない",    hi:"非常に強く感じる" },
+  { id:"q5", label:"Q5．腹部膨満感",        sub:"お腹全体が張っている感じがしますか？",          lo:"まったく感じない",    hi:"非常に強く感じる" },
+  { id:"q6", label:"Q6．吐き気",            sub:"今、吐き気はありますか？",                    lo:"まったくない",        hi:"非常に強い" },
+  { id:"q7", label:"Q7．腹部不快感",        sub:"お腹に不快感（痛み・違和感など）はありますか？",lo:"まったくない",        hi:"非常に強い" },
+];
+
+// -----------------------------------------------
+// スライダー生成
+// -----------------------------------------------
+const qDiv = document.getElementById("questions");
+QS.forEach(q => {
+  qDiv.innerHTML += `
+  <div class="q-block">
+    <div class="q-label">${q.label}</div>
+    <div class="q-sub">「${q.sub}」</div>
+    <div class="slider-row">
+      <span class="anchor">${q.lo}<br><b>0</b></span>
+      <input type="range" id="${q.id}" min="0" max="100" value="50"
+        oninput="document.getElementById('v_${q.id}').textContent=this.value; saveDraft()">
+      <span class="anchor">${q.hi}<br><b>100</b></span>
+      <span class="val-display" id="v_${q.id}">50</span>
+    </div>
+  </div>`;
+});
+
+// 基本情報フィールドにも自動保存を付ける
+["sid","mdate","timing"].forEach(id => {
+  document.getElementById(id).addEventListener("change", saveDraft);
+});
+
+// -----------------------------------------------
+// 定数
+// -----------------------------------------------
+const DRAFT_KEY = "vas_draft";
+const DATA_KEY  = "vas_data";
+
+// -----------------------------------------------
+// 下書き保存
+// -----------------------------------------------
+function saveDraft() {
+  const draft = {
+    sid:    document.getElementById("sid").value,
+    mdate:  document.getElementById("mdate").value,
+    timing: document.getElementById("timing").value,
+    memo:   document.getElementById("memo").value,
+  };
+  QS.forEach(q => { draft[q.id] = document.getElementById(q.id).value; });
+  localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+}
+
+// -----------------------------------------------
+// 下書き復元
+// -----------------------------------------------
+function loadDraft() {
+  const raw = localStorage.getItem(DRAFT_KEY);
+  if (!raw) return;
+  const draft = JSON.parse(raw);
+
+  // 値が全てデフォルト(50)かどうか確認 → 実質入力済みか判定
+  const hasInput = QS.some(q => draft[q.id] && draft[q.id] !== "50");
+  const hasMeta  = draft.sid || draft.memo;
+
+  if (!hasInput && !hasMeta) return;
+
+  if (draft.sid)    document.getElementById("sid").value    = draft.sid;
+  if (draft.mdate)  document.getElementById("mdate").value  = draft.mdate;
+  if (draft.timing) document.getElementById("timing").value = draft.timing;
+  if (draft.memo)   document.getElementById("memo").value   = draft.memo;
+  QS.forEach(q => {
+    if (draft[q.id] !== undefined) {
+      document.getElementById(q.id).value = draft[q.id];
+      document.getElementById("v_" + q.id).textContent = draft[q.id];
+    }
+  });
+  document.getElementById("draft-banner").style.display = "block";
+}
+
+// -----------------------------------------------
+// 送信
+// -----------------------------------------------
+async function submitData() {
+  const sid    = document.getElementById("sid").value.trim();
+  const mdate  = document.getElementById("mdate").value;
+  const timing = document.getElementById("timing").value;
+
+  if (!sid || !mdate) { showMsg("⚠️ 被験者IDと測定日を入力してください", "red"); return; }
+
+  const ts = new Date().toLocaleString("ja-JP");
+  const payload = { sid, mdate, timing, ts,
+    memo: document.getElementById("memo").value.replace(/[\n,]/g, " ") };
+  QS.forEach(q => { payload[q.id] = document.getElementById(q.id).value; });
+
+  showMsg("送信中...", "#888");
+
+  // --- GASへ送信 ---
+  let online = false;
+  if (GAS_URL && GAS_URL !== "ここにデプロイ後のURLを貼り付けてください") {
+    try {
+      const res = await fetch(GAS_URL, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain" }, // CORSプリフライト回避
+        body: JSON.stringify(payload),
+        mode: "no-cors" // GASはno-corsで送信
+      });
+      online = true;
+    } catch (err) {
+      console.warn("送信失敗:", err);
+    }
+  }
+
+  // --- ローカルにもバックアップ保存 ---
+  const rows = JSON.parse(localStorage.getItem(DATA_KEY) || "[]");
+  rows.push(payload);
+  localStorage.setItem(DATA_KEY, JSON.stringify(rows));
+
+  // 下書き消去
+  localStorage.removeItem(DRAFT_KEY);
+  document.getElementById("draft-banner").style.display = "none";
+
+  if (online) {
+    showMsg("✅ 送信完了！スプレッドシートに記録されました", "green");
+  } else {
+    showMsg("📵 オフラインのためローカルに保存しました。電波回復後に再送してください", "#c80");
+  }
+
+  // スライダーリセット
+  QS.forEach(q => {
+    document.getElementById(q.id).value = 50;
+    document.getElementById("v_" + q.id).textContent = 50;
+  });
+  document.getElementById("memo").value = "";
+
+  renderTable();
+}
+
+// -----------------------------------------------
+// CSVダウンロード（ローカルバックアップ用）
+// -----------------------------------------------
+function downloadCSV() {
+  const rows = JSON.parse(localStorage.getItem(DATA_KEY) || "[]");
+  if (!rows.length) { showMsg("ローカルにデータがありません", "red"); return; }
+  const headers = ["sid","mdate","timing","ts",...QS.map(q=>q.id),"memo"];
+  const lines   = [headers.join(",")];
+  rows.forEach(r => lines.push(headers.map(h => `"${r[h]??''}"`).join(",")));
+  const blob = new Blob(["\uFEFF"+lines.join("\n")], {type:"text/csv;charset=utf-8"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `vas_backup_${new Date().toISOString().slice(0,10)}.csv`;
+  a.click();
+}
+
+// -----------------------------------------------
+// データ消去
+// -----------------------------------------------
+function clearData() {
+  if (!confirm("このデバイスのバックアップデータを全て消去しますか？\n※スプレッドシートのデータは消えません")) return;
+  localStorage.removeItem(DATA_KEY);
+  localStorage.removeItem(DRAFT_KEY);
+  showMsg("消去しました", "gray");
+  renderTable();
+}
+
+// -----------------------------------------------
+// テーブル表示
+// -----------------------------------------------
+function renderTable() {
+  const rows = JSON.parse(localStorage.getItem(DATA_KEY) || "[]");
+  const log  = document.getElementById("log");
+  if (!rows.length) { log.innerHTML = "<p style='font-size:12px;color:#999'>ローカル保存データなし</p>"; return; }
+  const headers = ["sid","mdate","timing",...QS.map(q=>q.id),"memo"];
+  let html = `<p style="font-size:12px;margin:4px 0">このデバイスの送信済み: ${rows.length}件</p>
+  <table><tr>${headers.map(h=>`<th>${h}</th>`).join("")}</tr>`;
+  rows.slice().reverse().forEach(r => {
+    html += "<tr>" + headers.map(h=>`<td>${r[h]??''}</td>`).join("") + "</tr>";
+  });
+  log.innerHTML = html + "</table>";
+}
+
+// -----------------------------------------------
+// メッセージ表示
+// -----------------------------------------------
+function showMsg(txt, color) {
+  const m = document.getElementById("msg");
+  m.style.color = color;
+  m.textContent = txt;
+  if (color === "green") setTimeout(() => m.textContent = "", 4000);
+}
+
+// -----------------------------------------------
+// 初期化
+// -----------------------------------------------
+document.getElementById("mdate").value = new Date().toISOString().slice(0,10);
+loadDraft();
+renderTable();
+</script>
+</body>
+</html>
